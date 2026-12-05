@@ -725,6 +725,16 @@ function searchChain(engine: string | undefined, engineRowId?: number): SearchEn
 
 export async function runSearch(query: string, opts: SearchOptions = {}): Promise<SearchResponse> {
   const chain = searchChain(opts.engine, opts.engineRowId);
+  // Automatic news searches combine only already-enabled free-tier engines
+  // that support news. Explicitly pinned engine tests/requests keep their
+  // single-engine behavior and never fan out.
+  const aggregateNews = opts.topic === 'news' && (!opts.engine || opts.engine === 'auto') && opts.engineRowId === undefined;
+  const enginesToSearch = aggregateNews
+    ? chain.filter(row => /free|no card/i.test(row.quota_label) && parseSearchMeta(row.meta_json).features?.news !== false)
+    : chain;
+  if (aggregateNews && enginesToSearch.length === 0) {
+    throw new SearchError('No enabled free-tier news search engine is available. Enable a free news engine in Models → Search.', 503, 'no_free_news_search_engines');
+  }
   const maxResults = Math.min(Math.max(1, Math.floor(opts.maxResults ?? DEFAULT_RESULTS)), MAX_RESULTS);
   const clientAgent = opts.clientAgent !== undefined ? opts.clientAgent : getClientContext().agent;
   // Rough token estimate for the ledger row (~4 chars/token), the same
@@ -735,7 +745,11 @@ export async function runSearch(query: string, opts: SearchOptions = {}): Promis
   let lastError: SearchError | null = null;
   let attempted = 0;
   const hints = new RetryHintTracker();
-  for (const row of chain) {
+  const aggregatedNewsResults: SearchHit[] = [];
+  const aggregatedNewsUrls = new Set<string>();
+  const newsProviders: string[] = [];
+  const newsEngines: string[] = [];
+  for (const row of enginesToSearch) {
     // Several keys per engine: a benched or failing key passes to the next
     // key of the same engine before the chain moves to the next engine.
     const tried = new Set<number>();
@@ -765,6 +779,19 @@ export async function runSearch(query: string, opts: SearchOptions = {}): Promis
         // 'error' key. For SerpSearch, Exa and Parallel it is the only evidence
         // after their one-time check (#1599, #1493).
         markKeyHealthyFromRequest(credential.id);
+        if (aggregateNews) {
+          for (const hit of out.results) {
+            const canonicalUrl = hit.url.split('#')[0].split('?')[0].replace(/\/$/, '').toLowerCase();
+            if (!canonicalUrl || aggregatedNewsUrls.has(canonicalUrl)) continue;
+            aggregatedNewsUrls.add(canonicalUrl);
+            aggregatedNewsResults.push(hit);
+          }
+          newsProviders.push(row.platform);
+          newsEngines.push(row.model_id);
+          // One successful request per engine; continue to the next free
+          // engine so a single weak provider cannot suppress other coverage.
+          break;
+        }
         return {
           query,
           ...(out.answer ? { answer: out.answer } : {}),
@@ -786,6 +813,15 @@ export async function runSearch(query: string, opts: SearchOptions = {}): Promis
         credential.release();
       }
     }
+  }
+
+  if (aggregateNews && aggregatedNewsResults.length > 0) {
+    return {
+      query,
+      results: aggregatedNewsResults.slice(0, MAX_RESULTS),
+      provider: [...new Set(newsProviders)].join(', '),
+      engine: [...new Set(newsEngines)].join(', '),
+    };
   }
 
   if (attempted === 0 && !lastError) {
