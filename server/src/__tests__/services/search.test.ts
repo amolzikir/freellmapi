@@ -137,10 +137,14 @@ describe('search service', () => {
 
   it('aggregates automatic news results from enabled free-tier news engines only', async () => {
     addKey('tavily');
+    addKey('exa');
     addKey('firecrawl');
     const fn = mockFetch((url) => {
       if (url.includes('api.tavily.com')) {
         return json({ results: [{ title: 'Tavily story', url: 'https://news.example/a', content: 'today', published_date: '2026-12-05' }] });
+      }
+      if (url.includes('api.exa.ai')) {
+        return json({ results: [{ title: 'Exa story', url: 'https://news.example/exa', text: 'today', published_date: '2026-12-05' }] });
       }
       if (url.includes('api.firecrawl.dev')) {
         return json({ success: true, data: { news: [
@@ -151,11 +155,11 @@ describe('search service', () => {
       throw new Error('Unexpected provider URL: ' + url);
     });
     const out = await runSearch('Bangladesh news today', { topic: 'news', maxResults: 5 });
-    expect(calls(fn)).toHaveLength(2);
-    expect(out.provider).toBe('tavily, firecrawl');
-    expect(out.engine).toBe('tavily-search, firecrawl-search');
-    expect(out.results.map(hit => hit.url)).toEqual(['https://news.example/a', 'https://news.example/b']);
-    expect(logRows().filter(row => row.status === 'ok')).toHaveLength(2);
+    expect(calls(fn)).toHaveLength(3);
+    expect(out.provider).toBe('tavily, exa, firecrawl');
+    expect(out.engine).toBe('tavily-search, exa-search, firecrawl-search');
+    expect(out.results.map(hit => hit.url)).toEqual(['https://news.example/a', 'https://news.example/exa', 'https://news.example/b']);
+    expect(logRows().filter(row => row.status === 'ok')).toHaveLength(3);
   });
 
   it('passes Tavily topic/answer through and keeps its scores', async () => {
