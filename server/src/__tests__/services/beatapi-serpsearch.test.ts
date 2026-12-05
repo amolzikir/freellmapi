@@ -99,7 +99,7 @@ describe('SerpSearch dispatch', () => {
     const fetch = vi.spyOn(global, 'fetch').mockResolvedValue(json([{ group_name: 'Ungrouped', articles: [{ title: 'News', url: 'https://example.com/news', created_at: 1792145760 }] }]));
     const out = await runSearch('AI', { engine: 'serpsearch-search', topic: 'news' });
     expect(String(fetch.mock.calls[0][0])).toContain('/api/v1/news?query=AI');
-    expect(out.results[0]).toEqual({ title: 'News', url: 'https://example.com/news', content: '', score: 1 });
+    expect(out.results[0]).toEqual({ title: 'News', url: 'https://example.com/news', content: '', score: 1, published_date: '2026-10-16T10:16:00.000Z' });
   });
 
   it.each([null, { error: 'failed' }, { organic_results: 'bad' }])('rejects malformed successful responses', async body => {
