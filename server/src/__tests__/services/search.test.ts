@@ -105,7 +105,7 @@ describe('search service', () => {
         { title: 'B', url: 'https://b', text: 'beta' },
       ],
     }));
-    const out = await runSearch('what', { topic: 'news', maxResults: 3 });
+    const out = await runSearch('what', { topic: 'news', maxResults: 3, engine: 'exa-search' });
     expect(calls(fn)).toHaveLength(1);
     expect(calls(fn)[0][0]).toBe('https://api.exa.ai/search');
     expect(new Headers(calls(fn)[0][1].headers).get('x-api-key')).toBe('exa-test-key');
@@ -133,6 +133,29 @@ describe('search service', () => {
     mockFetch(() => json({ error: 'boom' }, 500));
     await expect(runSearch('q')).rejects.toBeInstanceOf(SearchError);
     expect(getDb().prepare('SELECT last_healthy_at FROM api_keys WHERE id = ?').get(bad)).toEqual({ last_healthy_at: null });
+  });
+
+  it('aggregates automatic news results from enabled free-tier news engines only', async () => {
+    addKey('tavily');
+    addKey('firecrawl');
+    const fn = mockFetch((url) => {
+      if (url.includes('api.tavily.com')) {
+        return json({ results: [{ title: 'Tavily story', url: 'https://news.example/a', content: 'today', published_date: '2026-12-05' }] });
+      }
+      if (url.includes('api.firecrawl.dev')) {
+        return json({ success: true, data: { news: [
+          { title: 'Firecrawl story', url: 'https://news.example/b', snippet: 'today', published_date: '2026-12-05' },
+          { title: 'Duplicate URL', url: 'https://news.example/a', snippet: 'duplicate' },
+        ] } });
+      }
+      throw new Error('Unexpected provider URL: ' + url);
+    });
+    const out = await runSearch('Bangladesh news today', { topic: 'news', maxResults: 5 });
+    expect(calls(fn)).toHaveLength(2);
+    expect(out.provider).toBe('tavily, firecrawl');
+    expect(out.engine).toBe('tavily-search, firecrawl-search');
+    expect(out.results.map(hit => hit.url)).toEqual(['https://news.example/a', 'https://news.example/b']);
+    expect(logRows().filter(row => row.status === 'ok')).toHaveLength(2);
   });
 
   it('passes Tavily topic/answer through and keeps its scores', async () => {
