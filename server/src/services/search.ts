@@ -260,11 +260,14 @@ function keepHits(hits: Array<Record<string, unknown> & { title: string; url: st
   return valid.map((h, i) => {
     const rawDate = h.published_date ?? h.publishedDate ?? h.published_at ?? h.publishedAt ??
       h.datePublished ?? h.date_published ?? h.date ?? h.published ?? h.created_at ?? h.createdAt;
-    const publishedDate = typeof rawDate === 'string' && rawDate.trim()
-      ? rawDate.trim()
-      : typeof rawDate === 'number' && Number.isFinite(rawDate)
-        ? new Date(rawDate < 1e12 ? rawDate * 1000 : rawDate).toISOString()
-        : undefined;
+    let publishedDate: string | undefined;
+    if (typeof rawDate === 'string' && rawDate.trim()) {
+      publishedDate = rawDate.trim();
+    } else if (typeof rawDate === 'number' && Number.isFinite(rawDate)) {
+      const timestamp = rawDate < 1e12 ? rawDate * 1000 : rawDate;
+      const parsedDate = new Date(timestamp);
+      if (!Number.isNaN(parsedDate.getTime())) publishedDate = parsedDate.toISOString();
+    }
     return {
       title: decodeEntities(h.title),
       url: h.url,
@@ -756,7 +759,7 @@ export async function runSearch(query: string, opts: SearchOptions = {}): Promis
       try {
         const out = await ADAPTERS[row.platform]!(credential, query, opts, maxResults);
         if (out.results.length === 0) throw new SearchError('upstream returned no valid search hits', 502);
-        if (opts.topic === 'news' && !out.results.some(hit => hit.published_date)) {
+        if (opts.topic === 'news' && out.results.filter(hit => hit.published_date).length < 3) {
           throw new SearchError('news provider returned no publication dates; trying the next provider', 502);
         }
         logSearch(row, credential.id, 'ok', Date.now() - started, out.results.length, clientAgent, null, estTokens);
