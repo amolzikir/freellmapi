@@ -730,7 +730,7 @@ export async function runSearch(query: string, opts: SearchOptions = {}): Promis
   // single-engine behavior and never fan out.
   const aggregateNews = opts.topic === 'news' && (!opts.engine || opts.engine === 'auto') && opts.engineRowId === undefined;
   const enginesToSearch = aggregateNews
-    ? chain.filter(row => /free|no card/i.test(row.quota_label) && parseSearchMeta(row.meta_json).features?.news !== false)
+    ? chain.filter(row => /free|no card|in credits/i.test(row.quota_label) && parseSearchMeta(row.meta_json).features?.news === true)
     : chain;
   if (aggregateNews && enginesToSearch.length === 0) {
     throw new SearchError('No enabled free-tier news search engine is available. Enable a free news engine in Models → Search.', 503, 'no_free_news_search_engines');
