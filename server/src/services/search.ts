@@ -759,9 +759,6 @@ export async function runSearch(query: string, opts: SearchOptions = {}): Promis
       try {
         const out = await ADAPTERS[row.platform]!(credential, query, opts, maxResults);
         if (out.results.length === 0) throw new SearchError('upstream returned no valid search hits', 502);
-        if (opts.topic === 'news' && out.results.filter(hit => hit.published_date).length < 3) {
-          throw new SearchError('news provider returned no publication dates; trying the next provider', 502);
-        }
         logSearch(row, credential.id, 'ok', Date.now() - started, out.results.length, clientAgent, null, estTokens);
         // A served search is the evidence the key works, the same as a served
         // chat request: it stamps last_healthy_at and lifts an 'unknown' or
