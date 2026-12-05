@@ -442,7 +442,7 @@ describe('search service', () => {
       expect(bodyOf(calls(fn)[0])).toEqual({ query: 'node version', max_results: 5 });
       expect(out).toMatchObject({ provider: 'keenable', engine: 'keenable-search' });
       expect(out.results).toEqual([
-        { title: 'A & B', url: 'https://a', content: 'one', score: 1 },
+        { title: 'A & B', url: 'https://a', content: 'one', score: 1, published_date: '2026-05-05T00:00:00Z' },
         { title: 'https://b', url: 'https://b', content: `${'x'.repeat(1_500)}…`, score: 0.5 },
       ]);
     });
