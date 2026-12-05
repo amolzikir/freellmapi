@@ -286,7 +286,7 @@ describe('search service', () => {
           { position: 4, site_name: 'c', title: 'C', url: 'https://c', snippet: 'gamma' },
         ],
       }));
-      const out = await runSearch('cats & dogs', { maxResults: 3, topic: 'news' });
+      const out = await runSearch('cats & dogs', { maxResults: 3, topic: 'news', engine: 'tinyfish-search' });
       const [url, init] = calls(fn)[0];
       const sent = new URL(url);
       expect(sent.origin + sent.pathname).toBe('https://api.search.tinyfish.ai/');
@@ -333,7 +333,7 @@ describe('search service', () => {
         ],
         usage: { credits: '1.5' },
       }));
-      const out = await runSearch('cats & dogs', { maxResults: 3, topic: 'news' });
+      const out = await runSearch('cats & dogs', { maxResults: 3, topic: 'news', engine: 'outcrawl-search' });
       expect(calls(fn)[0][0]).toBe('https://api.outcrawl.ai/v1/search');
       expect(new Headers(calls(fn)[0][1].headers).get('authorization')).toBe('Bearer outcrawl-test-key');
       expect(bodyOf(calls(fn)[0])).toEqual({ query: 'cats & dogs', limit: 3 });
