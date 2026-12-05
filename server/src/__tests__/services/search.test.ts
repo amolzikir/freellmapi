@@ -193,7 +193,7 @@ describe('search service', () => {
     beforeEach(() => {
       getDb().prepare(`
         INSERT INTO media_models (platform, model_id, display_name, modality, priority, enabled, quota_label, meta_json)
-        VALUES ('brave', 'brave-search', 'Brave Search', 'search', -1, 1, 'free monthly credits', '{}')
+        VALUES ('brave', 'brave-search', 'Brave Search', 'search', -1, 1, 'free monthly credits', '{"features":{"news":true}}')
       `).run();
     });
 
