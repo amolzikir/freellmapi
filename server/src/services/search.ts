@@ -63,6 +63,8 @@ export interface SearchHit {
   url: string;
   content: string;
   score: number;
+  /** Provider-supplied publication date, when available. */
+  published_date?: string;
 }
 
 export interface SearchResponse {
@@ -253,14 +255,24 @@ export function decodeEntities(v: string): string {
   });
 }
 
-function keepHits(hits: Array<{ title: string; url: string; content: string; score?: number }>): SearchHit[] {
+function keepHits(hits: Array<Record<string, unknown> & { title: string; url: string; content: string; score?: number }>): SearchHit[] {
   const valid = hits.filter(h => h.url);
-  return valid.map((h, i) => ({
-    title: decodeEntities(h.title),
-    url: h.url,
-    content: clip(decodeEntities(h.content)),
-    score: typeof h.score === 'number' && Number.isFinite(h.score) ? h.score : rankScore(i, valid.length),
-  }));
+  return valid.map((h, i) => {
+    const rawDate = h.published_date ?? h.publishedDate ?? h.published_at ?? h.publishedAt ??
+      h.datePublished ?? h.date_published ?? h.date ?? h.published ?? h.created_at ?? h.createdAt;
+    const publishedDate = typeof rawDate === 'string' && rawDate.trim()
+      ? rawDate.trim()
+      : typeof rawDate === 'number' && Number.isFinite(rawDate)
+        ? new Date(rawDate < 1e12 ? rawDate * 1000 : rawDate).toISOString()
+        : undefined;
+    return {
+      title: decodeEntities(h.title),
+      url: h.url,
+      content: clip(decodeEntities(h.content)),
+      score: typeof h.score === 'number' && Number.isFinite(h.score) ? h.score : rankScore(i, valid.length),
+      ...(publishedDate ? { published_date: publishedDate } : {}),
+    };
+  });
 }
 
 // Parallel's anonymous Search MCP asks for a stable conversation id on every
@@ -296,6 +308,7 @@ async function tavilyShaped(url: string, platform: string, cred: ReservedProvide
     body: JSON.stringify(body),
   }, opts.signal) as { answer?: unknown; results?: Array<Record<string, unknown>> };
   const hits = (Array.isArray(parsed?.results) ? parsed.results : []).map(r => ({
+    ...r,
     title: str(r.title),
     url: str(r.url),
     content: str(r.content),
@@ -328,6 +341,7 @@ const ADAPTERS: Record<string, Adapter> = {
       rows = (result.organic_results ?? []) as unknown[];
     }
     const hits = rows.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object').map(r => ({
+      ...r,
       title: str(r.title), url: str(r.url), content: str(r.description),
     }));
     return { results: keepHits(hits).slice(0, n) };
@@ -362,6 +376,7 @@ const ADAPTERS: Record<string, Adapter> = {
     }
     const rows = news ? parsed?.results : parsed?.web?.results;
     const hits = (Array.isArray(rows) ? rows : []).filter((r): r is Record<string, unknown> => !!r && typeof r === 'object').map(r => ({
+      ...r,
       title: str(r.title), url: str(r.url), content: str(r.description),
     }));
     return { results: keepHits(hits).slice(0, n) };
@@ -387,6 +402,7 @@ const ADAPTERS: Record<string, Adapter> = {
       body: JSON.stringify(body),
     }, opts.signal) as { results?: Array<Record<string, unknown>> };
     const hits = (Array.isArray(parsed?.results) ? parsed.results : []).map(r => ({
+      ...r,
       title: str(r.title),
       url: str(r.url),
       content: str(r.text) || str(r.summary) || (Array.isArray(r.highlights) ? r.highlights.filter(h => typeof h === 'string').join(' … ') : ''),
@@ -405,6 +421,7 @@ const ADAPTERS: Record<string, Adapter> = {
     const data = parsed?.data;
     const rows = Array.isArray(data) ? data : (data?.[source] ?? data?.web ?? []);
     const hits = (Array.isArray(rows) ? rows : []).map(r => ({
+      ...r,
       title: str(r.title),
       url: str(r.url),
       content: str(r.description) || str(r.snippet) || str(r.markdown),
@@ -421,6 +438,7 @@ const ADAPTERS: Record<string, Adapter> = {
     }, opts.signal) as { answer?: unknown; sources?: Array<Record<string, unknown>>; results?: Array<Record<string, unknown>> };
     if (answer) {
       const hits = (Array.isArray(parsed?.sources) ? parsed.sources : []).map(r => ({
+        ...r,
         title: str(r.name),
         url: str(r.url),
         content: str(r.snippet),
@@ -429,7 +447,7 @@ const ADAPTERS: Record<string, Adapter> = {
     }
     const hits = (Array.isArray(parsed?.results) ? parsed.results : [])
       .filter(r => r.type === undefined || r.type === 'text')
-      .map(r => ({ title: str(r.name), url: str(r.url), content: str(r.content) }));
+      .map(r => ({ ...r, title: str(r.name), url: str(r.url), content: str(r.content) }));
     return { results: keepHits(hits) };
   },
 
@@ -454,6 +472,7 @@ const ADAPTERS: Record<string, Adapter> = {
           body: JSON.stringify({ ...args, mode: 'fast', advanced_settings: { max_results: n } }),
         }, opts.signal) as { results?: Array<Record<string, unknown>> };
     const hits = (Array.isArray(parsed?.results) ? parsed.results : []).slice(0, n).map(r => ({
+      ...r,
       title: str(r.title) || str(r.url),
       url: str(r.url),
       content: Array.isArray(r.excerpts) ? r.excerpts.filter(e => typeof e === 'string').join(' … ') : '',
@@ -476,6 +495,7 @@ const ADAPTERS: Record<string, Adapter> = {
       body: JSON.stringify({ query, max_results: n }),
     }, opts.signal) as { results?: Array<Record<string, unknown>> };
     const hits = (Array.isArray(parsed?.results) ? parsed.results : []).slice(0, n).map(r => ({
+      ...r,
       title: str(r.title) || str(r.url),
       url: str(r.url),
       content: str(r.snippet) || str(r.description),
@@ -492,6 +512,7 @@ const ADAPTERS: Record<string, Adapter> = {
       body: JSON.stringify({ query, limit: n }),
     }, opts.signal) as { hits?: Array<Record<string, unknown>> };
     const hits = (Array.isArray(parsed?.hits) ? parsed.hits : []).slice(0, n).map(r => ({
+      ...r,
       title: str(r.title) || str(r.url),
       url: str(r.url),
       content: str(r.snippet),
@@ -510,6 +531,7 @@ const ADAPTERS: Record<string, Adapter> = {
       headers: { 'X-API-Key': cred.key.trim(), Accept: 'application/json' },
     }, opts.signal) as { results?: Array<Record<string, unknown>> };
     const hits = (Array.isArray(parsed?.results) ? parsed.results : []).slice(0, n).map(r => ({
+      ...r,
       title: str(r.title) || str(r.url),
       url: str(r.url),
       content: str(r.snippet),
@@ -734,6 +756,9 @@ export async function runSearch(query: string, opts: SearchOptions = {}): Promis
       try {
         const out = await ADAPTERS[row.platform]!(credential, query, opts, maxResults);
         if (out.results.length === 0) throw new SearchError('upstream returned no valid search hits', 502);
+        if (opts.topic === 'news' && !out.results.some(hit => hit.published_date)) {
+          throw new SearchError('news provider returned no publication dates; trying the next provider', 502);
+        }
         logSearch(row, credential.id, 'ok', Date.now() - started, out.results.length, clientAgent, null, estTokens);
         // A served search is the evidence the key works, the same as a served
         // chat request: it stamps last_healthy_at and lifts an 'unknown' or
