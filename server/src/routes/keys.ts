@@ -886,7 +886,7 @@ keysRouter.post('/', (req: Request, res: Response) => {
   // Reject a credential already stored for any provider. Decrypt failures are
   // ignored here so one damaged legacy row cannot prevent adding other keys.
   // The anonymous sentinel is not a user credential and is never deduplicated.
-  if (rawKey && keyToStore !== 'no-key') {
+  if (rawKey) {
     const existingKeys = db.prepare(
       'SELECT encrypted_key, iv, auth_tag FROM api_keys'
     ).all() as { encrypted_key: string; iv: string; auth_tag: string }[];
