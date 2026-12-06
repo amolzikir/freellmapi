@@ -883,6 +883,32 @@ keysRouter.post('/', (req: Request, res: Response) => {
 
   const db = getDb();
 
+  // Reject a credential already stored for any provider. Decrypt failures are
+  // ignored here so one damaged legacy row cannot prevent adding other keys.
+  // The anonymous sentinel is not a user credential and is never deduplicated.
+  if (rawKey) {
+    const existingKeys = db.prepare(
+      'SELECT platform, encrypted_key, iv, auth_tag FROM api_keys'
+    ).all() as { platform: string; encrypted_key: string; iv: string; auth_tag: string }[];
+    const duplicate = existingKeys.some(row => {
+      try {
+        const storedKey = decrypt(row.encrypted_key, row.iv, row.auth_tag);
+        // Ignore only the anonymous sentinel on providers configured as keyless.
+        // A literal "no-key" saved for a regular provider remains a credential.
+        if (resolveProvider(row.platform as Platform)?.keyless && isAnonymousCredential(storedKey)) {
+          return false;
+        }
+        return storedKey === rawKey;
+      } catch {
+        return false;
+      }
+    });
+    if (duplicate) {
+      res.status(409).json({ error: { message: 'This API key is already saved.', duplicate: true } });
+      return;
+    }
+  }
+
   if (isKeyless) {
     const rows = db.prepare('SELECT id, encrypted_key, iv, auth_tag FROM api_keys WHERE platform = ? ORDER BY id')
       .all(platform) as { id: number; encrypted_key: string; iv: string; auth_tag: string }[];
@@ -2048,6 +2074,27 @@ keysRouter.patch('/:id', (req: Request, res: Response) => {
     } catch {
       // An undecryptable old credential is still replaceable.
       changedKey = key;
+    }
+
+    if (changedKey !== undefined) {
+      const existingRows = db.prepare(
+        'SELECT id, platform, encrypted_key, iv, auth_tag FROM api_keys WHERE id != ?'
+      ).all(id) as { id: number; platform: string; encrypted_key: string; iv: string; auth_tag: string }[];
+      const duplicate = existingRows.some(row => {
+        try {
+          const storedKey = decrypt(row.encrypted_key, row.iv, row.auth_tag);
+          if (resolveProvider(row.platform as Platform)?.keyless && isAnonymousCredential(storedKey)) {
+            return false;
+          }
+          return storedKey === changedKey;
+        } catch {
+          return false;
+        }
+      });
+      if (duplicate) {
+        res.status(409).json({ error: { message: 'This API key is already saved.', duplicate: true } });
+        return;
+      }
     }
   }
 
