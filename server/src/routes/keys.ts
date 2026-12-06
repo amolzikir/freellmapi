@@ -888,11 +888,17 @@ keysRouter.post('/', (req: Request, res: Response) => {
   // The anonymous sentinel is not a user credential and is never deduplicated.
   if (rawKey) {
     const existingKeys = db.prepare(
-      'SELECT encrypted_key, iv, auth_tag FROM api_keys'
-    ).all() as { encrypted_key: string; iv: string; auth_tag: string }[];
+      'SELECT platform, encrypted_key, iv, auth_tag FROM api_keys'
+    ).all() as { platform: string; encrypted_key: string; iv: string; auth_tag: string }[];
     const duplicate = existingKeys.some(row => {
       try {
-        return decrypt(row.encrypted_key, row.iv, row.auth_tag) === rawKey;
+        const storedKey = decrypt(row.encrypted_key, row.iv, row.auth_tag);
+        // Ignore only the anonymous sentinel on providers configured as keyless.
+        // A literal "no-key" saved for a regular provider remains a credential.
+        if (resolveProvider(row.platform as Platform)?.keyless && isAnonymousCredential(storedKey)) {
+          return false;
+        }
+        return storedKey === rawKey;
       } catch {
         return false;
       }
