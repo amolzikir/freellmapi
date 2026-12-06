@@ -122,6 +122,37 @@ describe('Keys API', () => {
     expect(duplicate.body.error).toMatchObject({ duplicate: true });
   });
 
+  it('still rejects a credential held by a disabled key without exposing the secret', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'disabled-key-secret-123',
+    });
+    expect(first.status).toBe(201);
+    getDb().prepare('UPDATE api_keys SET enabled = 0 WHERE id = ?').run(first.body.id);
+
+    const duplicate = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'disabled-key-secret-123',
+    });
+
+    expect(duplicate.status).toBe(409);
+    expect(JSON.stringify(duplicate.body)).not.toContain('disabled-key-secret-123');
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 1 });
+  });
+
+  it('continues accepting new keys when a legacy stored credential cannot be decrypted', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'legacy-corrupt-row-test',
+    });
+    expect(first.status).toBe(201);
+    getDb().prepare("UPDATE api_keys SET encrypted_key = 'corrupt-ciphertext' WHERE id = ?").run(first.body.id);
+
+    const next = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'different-new-credential',
+    });
+
+    expect(next.status).toBe(201);
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 2 });
+  });
+
   it('does not treat a keyless provider anonymous sentinel as a saved user credential', async () => {
     const anonymous = await request(app, 'POST', '/api/keys', {
       platform: 'kilo',
