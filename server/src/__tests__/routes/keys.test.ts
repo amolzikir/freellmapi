@@ -108,6 +108,20 @@ describe('Keys API', () => {
     expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 1 });
   });
 
+  it('does not exempt the literal string no-key for regular providers', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'no-key',
+    });
+    expect(first.status).toBe(201);
+
+    const duplicate = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'no-key',
+    });
+
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toMatchObject({ duplicate: true });
+  });
+
   it('rejects an API key saved twice under the same provider', async () => {
     const first = await request(app, 'POST', '/api/keys', {
       platform: 'groq', key: 'same-provider-secret-123456',
