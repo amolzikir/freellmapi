@@ -2075,6 +2075,27 @@ keysRouter.patch('/:id', (req: Request, res: Response) => {
       // An undecryptable old credential is still replaceable.
       changedKey = key;
     }
+
+    if (changedKey !== undefined) {
+      const existingRows = db.prepare(
+        'SELECT id, platform, encrypted_key, iv, auth_tag FROM api_keys WHERE id != ?'
+      ).all(id) as { id: number; platform: string; encrypted_key: string; iv: string; auth_tag: string }[];
+      const duplicate = existingRows.some(row => {
+        try {
+          const storedKey = decrypt(row.encrypted_key, row.iv, row.auth_tag);
+          if (resolveProvider(row.platform as Platform)?.keyless && isAnonymousCredential(storedKey)) {
+            return false;
+          }
+          return storedKey === changedKey;
+        } catch {
+          return false;
+        }
+      });
+      if (duplicate) {
+        res.status(409).json({ error: { message: 'This API key is already saved.', duplicate: true } });
+        return;
+      }
+    }
   }
 
   if (enabled !== undefined) {
