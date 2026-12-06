@@ -122,6 +122,20 @@ describe('Keys API', () => {
     expect(duplicate.body.error).toMatchObject({ duplicate: true });
   });
 
+  it('does not treat a keyless provider anonymous sentinel as a saved user credential', async () => {
+    const anonymous = await request(app, 'POST', '/api/keys', {
+      platform: 'kilo',
+    });
+    expect(anonymous.status).toBe(201);
+
+    const regular = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'no-key',
+    });
+
+    expect(regular.status).toBe(201);
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 2 });
+  });
+
   it('rejects an API key saved twice under the same provider', async () => {
     const first = await request(app, 'POST', '/api/keys', {
       platform: 'groq', key: 'same-provider-secret-123456',
