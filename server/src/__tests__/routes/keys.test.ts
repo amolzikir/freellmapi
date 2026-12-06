@@ -93,6 +93,36 @@ describe('Keys API', () => {
     expect(body.maskedKey).toContain('...');
   });
 
+  it('rejects an API key already saved under a different provider', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'duplicate-secret-123456',
+    });
+    expect(first.status).toBe(201);
+
+    const duplicate = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'duplicate-secret-123456',
+    });
+
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toMatchObject({ duplicate: true });
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 1 });
+  });
+
+  it('rejects an API key saved twice under the same provider', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'same-provider-secret-123456',
+    });
+    expect(first.status).toBe(201);
+
+    const duplicate = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'same-provider-secret-123456',
+    });
+
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toMatchObject({ duplicate: true });
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 1 });
+  });
+
   it.each(['typecast', 'cartesia', 'silvr'])('adds a %s key without seeding fresh catalog models', async platform => {
     const { status, body } = await request(app, 'POST', '/api/keys', { platform, key: 'synthetic-voice-key' });
     expect(status).toBe(201); expect(body.platform).toBe(platform);
