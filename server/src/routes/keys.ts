@@ -883,6 +883,26 @@ keysRouter.post('/', (req: Request, res: Response) => {
 
   const db = getDb();
 
+  // Reject a credential already stored for any provider. Decrypt failures are
+  // ignored here so one damaged legacy row cannot prevent adding other keys.
+  // The anonymous sentinel is not a user credential and is never deduplicated.
+  if (rawKey && keyToStore !== 'no-key') {
+    const existingKeys = db.prepare(
+      'SELECT encrypted_key, iv, auth_tag FROM api_keys'
+    ).all() as { encrypted_key: string; iv: string; auth_tag: string }[];
+    const duplicate = existingKeys.some(row => {
+      try {
+        return decrypt(row.encrypted_key, row.iv, row.auth_tag) === rawKey;
+      } catch {
+        return false;
+      }
+    });
+    if (duplicate) {
+      res.status(409).json({ error: { message: 'This API key is already saved.', duplicate: true } });
+      return;
+    }
+  }
+
   if (isKeyless) {
     const rows = db.prepare('SELECT id, encrypted_key, iv, auth_tag FROM api_keys WHERE platform = ? ORDER BY id')
       .all(platform) as { id: number; encrypted_key: string; iv: string; auth_tag: string }[];
