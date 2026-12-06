@@ -448,6 +448,38 @@ describe('Keys API', () => {
     expect(keys[0].label).toBe('Disabled key');
   });
 
+  it('PATCH /api/keys/:id rejects a credential already saved on another provider', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'gsk_shared_patch_secret',
+    });
+    const second = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'csk_original_patch_secret',
+    });
+
+    const { status, body } = await request(app, 'PATCH', `/api/keys/${second.body.id}`, {
+      key: 'gsk_shared_patch_secret',
+    });
+
+    expect(status).toBe(409);
+    expect(body).toEqual({ error: { message: 'This API key is already saved.', duplicate: true } });
+    expect(JSON.stringify(body)).not.toContain('gsk_shared_patch_secret');
+    expect(storedKey(second.body.id)).toBe('csk_original_patch_secret');
+    expect(first.status).toBe(201);
+  });
+
+  it('PATCH /api/keys/:id allows the row to keep its own credential', async () => {
+    const { body: created } = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'gsk_own_patch_secret',
+    });
+
+    const { status } = await request(app, 'PATCH', `/api/keys/${created.id}`, {
+      key: 'gsk_own_patch_secret',
+    });
+
+    expect(status).toBe(200);
+    expect(storedKey(created.id)).toBe('gsk_own_patch_secret');
+  });
+
   it('PATCH /api/keys/:id replaces the credential without changing its stable identity', async () => {
     const { body: created } = await request(app, 'POST', '/api/keys', {
       platform: 'groq',
