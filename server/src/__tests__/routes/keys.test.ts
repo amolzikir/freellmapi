@@ -93,6 +93,95 @@ describe('Keys API', () => {
     expect(body.maskedKey).toContain('...');
   });
 
+  it('rejects an API key already saved under a different provider', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'duplicate-secret-123456',
+    });
+    expect(first.status).toBe(201);
+
+    const duplicate = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'duplicate-secret-123456',
+    });
+
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toMatchObject({ duplicate: true });
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 1 });
+  });
+
+  it('does not exempt the literal string no-key for regular providers', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'no-key',
+    });
+    expect(first.status).toBe(201);
+
+    const duplicate = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'no-key',
+    });
+
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toMatchObject({ duplicate: true });
+  });
+
+  it('still rejects a credential held by a disabled key without exposing the secret', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'disabled-key-secret-123',
+    });
+    expect(first.status).toBe(201);
+    getDb().prepare('UPDATE api_keys SET enabled = 0 WHERE id = ?').run(first.body.id);
+
+    const duplicate = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'disabled-key-secret-123',
+    });
+
+    expect(duplicate.status).toBe(409);
+    expect(JSON.stringify(duplicate.body)).not.toContain('disabled-key-secret-123');
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 1 });
+  });
+
+  it('continues accepting new keys when a legacy stored credential cannot be decrypted', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'legacy-corrupt-row-test',
+    });
+    expect(first.status).toBe(201);
+    getDb().prepare("UPDATE api_keys SET encrypted_key = 'corrupt-ciphertext' WHERE id = ?").run(first.body.id);
+
+    const next = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'different-new-credential',
+    });
+
+    expect(next.status).toBe(201);
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 2 });
+  });
+
+  it('does not treat a keyless provider anonymous sentinel as a saved user credential', async () => {
+    const anonymous = await request(app, 'POST', '/api/keys', {
+      platform: 'kilo',
+    });
+    expect(anonymous.status).toBe(201);
+
+    const regular = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'no-key',
+    });
+
+    expect(regular.status).toBe(201);
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 2 });
+  });
+
+  it('rejects an API key saved twice under the same provider', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'same-provider-secret-123456',
+    });
+    expect(first.status).toBe(201);
+
+    const duplicate = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'same-provider-secret-123456',
+    });
+
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toMatchObject({ duplicate: true });
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 1 });
+  });
+
   it.each(['typecast', 'cartesia', 'silvr'])('adds a %s key without seeding fresh catalog models', async platform => {
     const { status, body } = await request(app, 'POST', '/api/keys', { platform, key: 'synthetic-voice-key' });
     expect(status).toBe(201); expect(body.platform).toBe(platform);
@@ -357,6 +446,38 @@ describe('Keys API', () => {
     const { body: keys } = await request(app, 'GET', '/api/keys');
     expect(keys[0].enabled).toBe(false);
     expect(keys[0].label).toBe('Disabled key');
+  });
+
+  it('PATCH /api/keys/:id rejects a credential already saved on another provider', async () => {
+    const first = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'gsk_shared_patch_secret',
+    });
+    const second = await request(app, 'POST', '/api/keys', {
+      platform: 'cerebras', key: 'csk_original_patch_secret',
+    });
+
+    const { status, body } = await request(app, 'PATCH', `/api/keys/${second.body.id}`, {
+      key: 'gsk_shared_patch_secret',
+    });
+
+    expect(status).toBe(409);
+    expect(body).toEqual({ error: { message: 'This API key is already saved.', duplicate: true } });
+    expect(JSON.stringify(body)).not.toContain('gsk_shared_patch_secret');
+    expect(storedKey(second.body.id)).toBe('csk_original_patch_secret');
+    expect(first.status).toBe(201);
+  });
+
+  it('PATCH /api/keys/:id allows the row to keep its own credential', async () => {
+    const { body: created } = await request(app, 'POST', '/api/keys', {
+      platform: 'groq', key: 'gsk_own_patch_secret',
+    });
+
+    const { status } = await request(app, 'PATCH', `/api/keys/${created.id}`, {
+      key: 'gsk_own_patch_secret',
+    });
+
+    expect(status).toBe(200);
+    expect(storedKey(created.id)).toBe('gsk_own_patch_secret');
   });
 
   it('PATCH /api/keys/:id replaces the credential without changing its stable identity', async () => {

@@ -105,7 +105,7 @@ describe('Keys API — per-key proxy override (#590)', () => {
     });
 
     it('accepts every scheme the proxy layer can dispatch through', async () => {
-      for (const proxyUrl of [
+      for (const [index, proxyUrl] of [
         'http://proxy:8080',
         'https://proxy:8443',
         'socks4://127.0.0.1:1080',
@@ -113,8 +113,8 @@ describe('Keys API — per-key proxy override (#590)', () => {
         'socks5://127.0.0.1:1080',
         'socks5h://user:pass@127.0.0.1:1080',
         '', // explicit "no override"
-      ]) {
-        const post = await request(app, 'POST', '/api/keys', { platform: 'groq', key: 'sk-groq-1', proxyUrl });
+      ].entries()) {
+        const post = await request(app, 'POST', '/api/keys', { platform: 'groq', key: `sk-groq-scheme-${index}`, proxyUrl });
         expect(post.status, proxyUrl).toBe(201);
       }
     });
