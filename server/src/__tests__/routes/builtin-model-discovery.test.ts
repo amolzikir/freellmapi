@@ -41,7 +41,7 @@ function stubProvider(ids: string[]) {
   return mock;
 }
 
-async function addKey(app: Express, platform: string, key = 'sk-test'): Promise<{ id: number; notice?: string }> {
+async function addKey(app: Express, platform: string, key = `sk-test-${platform}`): Promise<{ id: number; notice?: string }> {
   const { status, body } = await post(app, '/api/keys', { platform, key });
   expect(status).toBe(201);
   return body;
